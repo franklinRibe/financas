@@ -54,6 +54,7 @@ Servidor: `./deploy.sh usuario@servidor` faz a build linux/amd64 localmente, man
 - **Dinheiro:** `numeric(14,2)` no banco, string no Node (`money()`); nunca float.
   - No front, string também. Totais vêm prontos da API.
   - Quando o front precisar somar, usa `somaReais`, que soma em centavos inteiros.
+- **Categoria por regra em cache** (`fin.transaction_rule_matches`, migration 0018): mantido por gatilhos em `transactions` (linha nova ou descrição/conta/tipo que mudou) e em `category_rules` (recalcula tudo). `v_transactions` só lê o cache. Mudou a lógica de regra? Mude `fin.rule_category` e o teste de equivalência em `regras-cache.integration.test.ts`.
 - **Consultas** do MCP e da API em `sync/src/queries.ts`, com os schemas de parâmetros (`SCHEMAS`). Endpoint ou ferramenta nova = função nova lá.
 - **Front (`web/`):**
   - Vue 3 + Vite, sem vue-router (rotas por hash em `src/lib/route.ts`) e sem biblioteca de gráficos (SVG à mão).
@@ -90,7 +91,7 @@ Comportamento observado no Meu Pluggy: `providerId` e `providerCode` vêm `null`
 - Logs nunca mostram segredos, ids completos ou payloads completos.
 - `fin_readonly` permanece só leitura. A escrita do MCP e do app usa `fin_mcp`, com GRANT mínimo: sem DELETE e sem acesso às tabelas da Pluggy.
 - O MCP não ganha SQL livre nem acesso ao `raw`, que tem CPFs e números de conta. Ferramenta nova = consulta pronta sobre as views.
-- O MCP só cria regra do tipo `contains`, nunca regex. As exclusões da previsão também são só "contém". A view avalia toda regra em toda transação, e uma regex cara induzida por uma descrição maliciosa (Pix de terceiros) deixaria tudo lento.
+- O MCP só cria regra do tipo `contains`, nunca regex. As exclusões da previsão também são só "contém". Toda regra é avaliada contra toda transação quando uma regra muda (e cada transação nova contra todas as regras), e uma regex cara induzida por uma descrição maliciosa (Pix de terceiros) deixaria o sync e a criação de regras lentos.
 - No MCP, o stdout é só do protocolo: log vai para o stderr (`logToStderr`).
 - Para a API da Anthropic (classificação) vão só descrição, valor e data, mais os nomes das categorias e o nome do titular, se configurado. Há teste que confere os campos.
   - Nunca mandar conta, número de cartão, id interno ou `raw`.
