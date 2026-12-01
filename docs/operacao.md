@@ -13,7 +13,7 @@
 | Pedir sugestões de categoria à IA agora  | `docker compose run --rm sync classify`                |
 | Fazer um backup agora                    | `docker compose exec backup backup.sh now`             |
 | Abrir o banco                            | `docker compose exec db psql -U fin_app -d financas`   |
-| Atualizar depois de baixar código novo   | `git pull && docker compose up -d --build`             |
+| Atualizar depois de baixar código novo   | `git pull && docker compose up -d --build` (veja [Atualizar](#atualizar-para-uma-versão-nova)) |
 
 O sync roda sozinho nos horários de `SYNC_TIMES` (padrão: 07:17 e 19:17, horário de Brasília). Com `SYNC_ON_START=true`, roda também quando o container sobe, se o último sync tiver mais de 6 horas.
 
@@ -95,6 +95,19 @@ docker compose up -d
 ```
 
 O mesmo vale para `fin_readonly` (`READONLY_DB_PASSWORD`) e `fin_mcp` (`MCP_DB_PASSWORD`).
+
+## Atualizar para uma versão nova
+
+As mudanças no banco (migrations, em `db/migrations`) rodam sozinhas: a cada `docker compose up`, o serviço `migrate` aplica o que ainda não foi aplicado, e só depois sobem o `sync` e o `web`. Não há nada para rodar na mão.
+
+1. Faça um backup antes: `docker compose exec backup backup.sh now`.
+2. Baixe o código novo: `git pull`.
+3. Reconstrua e suba: `docker compose up -d --build`.
+4. Confira o que foi aplicado: `docker compose logs migrate`. A última linha lista as migrations novas ("Migrations aplicadas: ...") ou diz que não havia nada.
+
+No servidor, rode o passo 2 na sua máquina e depois `./deploy.sh usuario@servidor` (veja [servidor.md](servidor.md)): o build é feito aí e as migrations rodam lá, do mesmo jeito.
+
+Algumas migrations recalculam dados na hora (a 0018, por exemplo, refaz a categoria por regra de todas as transações) e podem levar alguns segundos num servidor modesto. Se o `migrate` falhar, o `web` e o `sync` não sobem: veja o erro em `docker compose logs migrate`. Uma migration roda inteira ou não roda, então o banco fica como estava; para voltar à versão anterior, volte o código (`git checkout` da versão de antes) e, se precisar, restaure o backup do passo 1 ([backup.md](backup.md)).
 
 ## Levar para outro computador
 
