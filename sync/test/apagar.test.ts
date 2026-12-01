@@ -133,3 +133,14 @@ test('"já paguei" depois da última atualização do banco: pago e fora do sald
   ]);
   assert.equal(r.contas[0]!.saldo, '800.00');
 });
+
+test('valor informado para o mês: vale até o pagamento aparecer no banco, que passa na frente', () => {
+  const r = resumirAPagar({ ...base, itens: [
+    item({ descricao: 'Luz', valor: '380.00', valor_informado: true, vencimento: '2026-11-20' }),
+    item({ descricao: 'Água', valor: '90.00', valor_informado: true, pago: '95.50', pago_em: '2026-11-13', vencimento: '2026-11-13' }),
+  ] });
+  assert.deepEqual(r.itens.map((i) => [i.descricao, i.situacao, i.valor, i.valor_informado]), [
+    ['Água', 'paga', '95.50', false],
+    ['Luz', 'a_pagar', '380.00', true],
+  ]);
+});

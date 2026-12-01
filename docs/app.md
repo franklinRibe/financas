@@ -14,6 +14,16 @@ Entrou, saiu e sobrou no mês, comparado com a média dos 3 meses anteriores. O 
 - **Parcelas** dos próximos meses.
 - **Meta do cartão à vista:** quanto você quer gastar por mês no cartão sem parcelar. Mostra o gasto até hoje, o ritmo ideal, a projeção para o fim do mês, quanto ainda dá para gastar por dia e o acumulado dia a dia comparado com o mês anterior.
 
+### Mês
+
+O mês do dia 1 ao último, como uma planilha: quanto entra, o que vence, o que já foi pago e quanto sobra. Dá para voltar aos meses passados e olhar até 12 meses à frente.
+
+- **Entra:** o que entrou nas contas no mês (sem cartão e sem transferências entre contas). No mês atual e nos próximos, o salário que ainda não caiu entra pelo total do último mês. Se você sabe quanto vai receber (13º, férias, aumento), use **Ajustar**; para desfazer, **Voltar ao automático**.
+- **Sai:** as faturas que vencem no mês, que são as compras do mês anterior, e as contas fixas cadastradas em A pagar, com a mesma situação de lá (paga, a pagar, atrasada, a confirmar) e o botão **Já paguei**. A fatura aberta entra pelo que já foi gasto nela; nos meses seguintes, só as parcelas já compradas.
+- **Valor de uma conta fixa no mês:** clique no valor para informar o da conta que chegou (a luz deste mês, por exemplo). A ordem é: o que saiu de verdade, quando o pagamento aparece no banco; o que você informou; o valor fixo da conta; o que saiu no mês anterior. Quando o pagamento chega no sync, o valor do banco passa na frente do seu.
+- **Fechamento dos cartões:** o dia em que cada cartão fecha (a Pluggy não informa). Com ele, a fatura mostra o período exato das compras e a que ainda não fechou soma tudo o que caiu no ciclo dela, inclusive as parcelas. Sem ele, a aberta conta só o que já foi gasto até hoje.
+- **Sobra:** a entrada menos tudo o que vence no mês, pago ou não.
+
 ### A pagar
 
 Do último salário ao próximo: o saldo das contas correntes contra o que ainda sai delas.

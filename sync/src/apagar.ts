@@ -25,6 +25,11 @@ export interface ItemBruto {
   marcado_em?: string | null;
   /** Conta fixa em débito automático: passado o vencimento, conta como paga. */
   debito_automatico?: boolean;
+  /** O valor da conta fixa foi informado pelo usuário para este mês. */
+  valor_informado?: boolean;
+  /** Fatura de cartão com dia de fechamento: o período das compras (null: sem fechamento). */
+  compras_de?: string | null;
+  compras_ate?: string | null;
 }
 
 export interface Item {
@@ -42,6 +47,11 @@ export interface Item {
   presumida: boolean;
   /** Paga, mas o saldo do banco (da última atualização) ainda não mostra: sai do saldo. */
   fora_do_saldo: boolean;
+  /** O valor é o que o usuário informou para o mês (some quando o pagamento aparece no banco). */
+  valor_informado: boolean;
+  /** Fatura de cartão com dia de fechamento: o período das compras (null: sem fechamento). */
+  compras_de: string | null;
+  compras_ate: string | null;
 }
 
 export interface ContaSaldo {
@@ -71,7 +81,8 @@ function classificar(b: ItemBruto, hoje: string, conta: ContaSaldo | undefined):
   const atualizadoEm = conta?.atualizado_em ?? null;
   const comum = {
     tipo: b.tipo, id: b.id, descricao: b.descricao, conta_id: b.conta_id, vencimento: b.vencimento, pago_em: b.pago_em,
-    estimado: false, presumida: false, fora_do_saldo: false,
+    estimado: false, presumida: false, fora_do_saldo: false, valor_informado: !!b.valor_informado,
+    compras_de: b.compras_de ?? null, compras_ate: b.compras_ate ?? null,
   };
   const pago = cent(b.pago);
   // O banco ainda não mandou dados do dia do vencimento em diante (ou não se sabe).
@@ -84,7 +95,8 @@ function classificar(b: ItemBruto, hoje: string, conta: ContaSaldo | undefined):
     if (falta <= 0n) return { ...comum, valor: b.valor, situacao: 'paga' };
     return { ...comum, valor: reais(falta), situacao: vencida() };
   }
-  if (pago > 0n) return { ...comum, valor: reais(pago), situacao: 'paga' };
+  // O que saiu de verdade manda no valor, mesmo que o usuário tenha informado outro.
+  if (pago > 0n) return { ...comum, valor: reais(pago), situacao: 'paga', valor_informado: false };
   if (b.pago_manual) {
     // Fora do saldo só se foi marcado depois da última atualização do banco e venceu do dia dela em
     // diante. Se o banco já tinha os dados do vencimento, o pagamento provavelmente está lá com

@@ -17,6 +17,7 @@ Os seus dados ficam no seu computador. Nada é enviado a terceiros, a não ser q
 - **App web** (funciona no celular):
   - **Visão geral:** mês a mês, cartão × conta e gastos por categoria.
   - **Meta do cartão à vista:** quanto gastar por mês no cartão sem parcelar.
+  - **Mês:** a planilha do mês: quanto entra, as faturas e contas que vencem, o que já foi pago e quanto sobra.
   - **A pagar:** faturas e contas fixas até o próximo salário.
   - **Transações:** busca com filtros e categorização na própria linha.
   - **Recorrentes:** assinaturas, mensalidades e contas fixas.

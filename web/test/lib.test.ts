@@ -10,7 +10,7 @@ import {
   percentual, shiftMes, somaReais, sugerirPadrao, ultimoDia,
 } from '../src/lib/format.ts';
 import { buildHash, parseHash } from '../src/lib/route.ts';
-import { situacaoTexto } from '../src/lib/apagar.ts';
+import { comprasDe, situacaoTexto } from '../src/lib/apagar.ts';
 import { mensagemSync, syncEsperado, terminou } from '../src/lib/sync.ts';
 import { paginaDoMes, paginar, primeiroBuraco } from '../src/lib/previsao.ts';
 
@@ -257,4 +257,10 @@ test('rotulosEspacados: um rótulo a cada tantos itens, sem se sobreporem', () =
   assert.deepEqual(rotulosEspacados(12, 254), [0, 2, 4, 6, 8, 10]); // celular: de 2 em 2
   assert.deepEqual(rotulosEspacados(12, 120), [0, 4, 8]);
   assert.deepEqual(rotulosEspacados(0, 300), []);
+});
+
+test('comprasDe: sem fechamento, as compras do mês anterior; com fechamento, o período exato', () => {
+  assert.equal(comprasDe({ vencimento: '2030-12-13' }), 'compras de nov/30');
+  assert.equal(comprasDe({ vencimento: '2031-01-14', compras_de: null, compras_ate: null }), 'compras de dez/30');
+  assert.equal(comprasDe({ vencimento: '2030-12-13', compras_de: '2030-11-06', compras_ate: '2030-12-05' }), 'compras de 06/11 a 05/12');
 });

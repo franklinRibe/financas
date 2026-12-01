@@ -1,7 +1,7 @@
 // Cliente da API local. Escritas vão como JSON: o navegador manda a Origin, que a API confere.
 import type {
   AcompanhamentoMeta, Categoria, Compromissos, Conta, FiltrosTransacoes, Origem, PreviaRegra, Recorrentes, ResultadoCategoria,
-  APagar, ParcelamentoNovo, Previsao, StatusSync, ResultadoRegra, Resumo, Sugestoes, Transacoes, Visao,
+  APagar, Mes, ParcelamentoNovo, Previsao, StatusSync, ResultadoRegra, Resumo, Sugestoes, Transacoes, Visao,
 } from './types.ts';
 
 export class ApiError extends Error {
@@ -68,6 +68,10 @@ export const api = {
   statusSync: () => get<StatusSync>('/api/sync'),
   pedirSync: () => post<{ ok: true; pedido: boolean; motivo?: 'ja_pedido' | 'rodando' | 'recente' }>('/api/sync', {}),
   aPagar: () => get<APagar>('/api/a-pagar'),
+  mes: (mes: string) => get<Mes>('/api/mes', { mes }),
+  definirEntradaMes: (mes: string, valor?: number) => post<{ ok: true }>('/api/mes/entrada', { mes, valor }),
+  definirFechamentoCartao: (id: number, dia?: number) => post<{ ok: true }>(`/api/cartoes/${id}/fechamento`, { dia }),
+  valorContaFixaMes: (id: number, mes: string, valor?: number) => post<{ ok: true }>(`/api/contas-fixas/${id}/valor-mes`, { mes, valor }),
   criarContaFixa: (c: { nome: string; padrao: string; dia: number; valor?: number; conta_id?: number; debito_automatico?: boolean }) =>
     post<{ ok: true; id: number }>('/api/contas-fixas', c),
   atualizarContaFixa: (id: number, c: { padrao?: string; dia?: number; valor?: number; conta_id?: number; pago_ate?: string; status?: 'ativa' | 'encerrada'; debito_automatico?: boolean }) =>

@@ -138,6 +138,22 @@ export function buildServer(pools: q.Pools, contexto?: string | null): ServerSpe
       handler: (args) => q.aPagar(read, args),
     },
     {
+      name: 'mes',
+      title: 'O mês, como uma planilha',
+      description: 'O mês do dia 1 ao último (padrão: o atual), como a planilha da casa: entrada (a informada pelo usuário com definir_entrada_mes; sem ela, o que já entrou nas contas mais o salário previsto pelo último, enquanto ele não cai), o que vence no mês (faturas, que são as compras do mês anterior, a fatura aberta como estimativa e as contas fixas), pago, falta_pagar e sobra (entrada menos tudo o que vence no mês). Cada item vem com situacao paga, a_pagar, atrasada ou a_confirmar. Meses futuros mostram nas faturas só o que já está parcelado.',
+      inputSchema: q.SCHEMAS.mes,
+      annotations: READ,
+      handler: (args) => q.mes(read, args),
+    },
+    {
+      name: 'definir_entrada_mes',
+      title: 'Definir a entrada do mês',
+      description: 'GRAVA quanto vai entrar num mês (salário, 13º, férias), quando o usuário disser. Sem valor, volta ao automático.',
+      inputSchema: q.SCHEMAS.definirEntradaMes,
+      annotations: WRITE,
+      handler: (args) => q.definirEntradaMes(pools, args),
+    },
+    {
       name: 'planejar_gasto',
       title: 'Planejar um gasto',
       description: 'GRAVA uma compra aprovada (ou um gasto sazonal conhecido, como IPVA ou matrícula) para entrar na previsão até acontecer. Use só depois que o usuário decidir comprar. Quando a transação de verdade chegar, marque como realizado com atualizar_planejado.',

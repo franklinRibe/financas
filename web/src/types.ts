@@ -332,6 +332,11 @@ export interface ItemAPagar {
   presumida: boolean;
   /** Paga, mas o saldo do banco (da última atualização) ainda não mostra: sai do saldo. */
   fora_do_saldo: boolean;
+  /** O valor é o que o usuário informou para o mês (some quando o pagamento aparece no banco). */
+  valor_informado: boolean;
+  /** Fatura de cartão com dia de fechamento: o período das compras (null: sem fechamento). */
+  compras_de: string | null;
+  compras_ate: string | null;
 }
 
 export interface ContaAPagar {
@@ -363,6 +368,39 @@ export interface ContaFixa {
   conta: string | null;
   pago_ate: string | null;
   debito_automatico: boolean;
+}
+
+export interface EntradaRecebida {
+  /** A categoria da entrada (Salário, Reembolsos...). */
+  descricao: string;
+  valor: string;
+  data: string;
+  salario: boolean;
+}
+
+/** O mês do dia 1 ao último, como uma planilha (GET /api/mes). */
+export interface Mes {
+  hoje: string;
+  mes: string;
+  /** A que vale: a informada pelo usuário ou a automática. */
+  entrada: string;
+  entrada_origem: 'informada' | 'automatica';
+  /** O que entrou mais o salário previsto. */
+  entrada_automatica: string;
+  recebido: string;
+  /** O que falta cair do salário (pelo do último mês), no mês atual e nos futuros. */
+  salario_previsto: { data: string; valor: string } | null;
+  recebidas: EntradaRecebida[];
+  /** Tudo o que vence no mês (pago + falta_pagar). */
+  sai: string;
+  pago: string;
+  falta_pagar: string;
+  /** entrada − sai; negativa: falta. */
+  sobra: string;
+  tem_estimativa: boolean;
+  itens: ItemAPagar[];
+  /** Cartões e o dia de fechamento de cada um (null: não cadastrado). */
+  cartoes: Array<{ id: number; nome: string; dia_fechamento: number | null }>;
 }
 
 export interface APagar {

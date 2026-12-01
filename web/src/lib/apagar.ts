@@ -1,5 +1,5 @@
 // Textos da tela "A pagar".
-import { dataCurta } from './format.ts';
+import { dataCurta, mesCurto, shiftMes } from './format.ts';
 
 interface ItemSituacao {
   situacao: 'paga' | 'a_pagar' | 'atrasada' | 'a_confirmar';
@@ -29,4 +29,13 @@ export function situacaoTexto(item: ItemSituacao, hoje: string): string {
   const n = dias(hoje, item.vencimento);
   const quando = n <= 0 ? 'Vence hoje' : n === 1 ? 'Vence amanhã' : `Vence em ${n} dias`;
   return item.estimado ? `${quando} · estimativa` : quando;
+}
+
+/**
+ * O período das compras de uma fatura: exato quando o cartão tem dia de fechamento ("compras de
+ * 06/11 a 05/12"); senão, o mês anterior ao vencimento, que é o caso mais comum ("compras de nov/26").
+ */
+export function comprasDe(f: { vencimento: string; compras_de?: string | null; compras_ate?: string | null }): string {
+  if (f.compras_de && f.compras_ate) return `compras de ${dataCurta(f.compras_de)} a ${dataCurta(f.compras_ate)}`;
+  return `compras de ${mesCurto(shiftMes(f.vencimento.slice(0, 7), -1))}`;
 }
