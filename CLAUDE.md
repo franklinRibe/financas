@@ -12,12 +12,13 @@ Documentação para o usuário em `README.md` e `docs/`. Contexto pessoal de que
 - **MCP** (`sync/src/mcp/`): comando `mcp`, serviço `mcp` no compose (profile, aberto via `docker compose run --rm -T mcp`).
   - Protocolo implementado à mão em `protocol.ts`, sem o SDK oficial.
   - Lê com `fin_readonly`, só pelas views, com ferramentas prontas e sem SQL livre.
-  - Escreve com `fin_mcp`, só na camada do usuário (permissões nas migrations `0005` a `0013` e em `db/init/02-mcp-role.sh`).
+  - Escreve com `fin_mcp`, só na camada do usuário (permissões nas migrations `0005` a `0017` e em `db/init/02-mcp-role.sh`).
   - As instruções do servidor são genéricas; o contexto da casa do usuário vem de `fin.user_settings` (chave `contexto_mcp`, gravado por `scripts/contexto-mcp.sh`).
 - **App web:** comando `web` (API em `node:http`, `sync/src/api/server.ts`) + front em `web/` (Vue 3 + Vite, compilado dentro da imagem). Usa os mesmos papéis do MCP.
 - **Classificação por IA** (`sync/src/classify.ts`): só o que nenhuma regra pegou, um item por estabelecimento (`fin.suggestion_key`). Grava em `fin.category_suggestions`; o usuário aplica, cria regra ou recusa. Desligada sem `ANTHROPIC_API_KEY`.
 - **Meta do cartão à vista** (`user_settings`, chave `meta_cartao_avista`) e alerta de parcelamentos novos (`v_installment_purchases`).
 - **Posso comprar?** (`sync/src/previsao.ts`, função pura): médias de 6 meses (entradas, cartão à vista) e 3 meses (conta), parcelas exatas, gastos planejados, exclusões da média, objetivos ("se não sobra, não guarda"), guardado (investimentos) e veredito de compra. Horizonte de 12 a 48 meses.
+- **Mês** (`sync/src/mes.ts`, função pura): a planilha do mês, do dia 1 ao último. Entrada (a informada em `month_income` ou o que entrou + o salário previsto pelo total do último mês) × faturas e contas fixas que vencem no mês, com a situação do a pagar. Valor de cada conta fixa: o pago (sync) > o informado para o mês (`recurring_bill_amounts`) > o fixo > o do mês anterior. Com o dia de fechamento do cartão (`card_settings`, a Pluggy não manda), a fatura que não fechou soma o ciclo exato (`fin.card_close_before`), inclusive as parcelas com data futura.
 - **A pagar** (`sync/src/apagar.ts`, função pura): saldo das contas correntes × faturas e contas fixas (`recurring_bills`) do último salário ao próximo, com débito automático, "já paguei" e "a confirmar".
 - **Backup** (`backup/`): `pg_dump` diário, criptografado com age se `BACKUP_AGE_RECIPIENT` estiver definido.
 
@@ -49,7 +50,7 @@ Servidor: `./deploy.sh usuario@servidor` faz a build linux/amd64 localmente, man
 - **Migrations:** SQL puro em `db/migrations/NNNN_nome.sql`.
   - Nunca edite uma migration aplicada: o runner recusa checksum diferente. Mudança = arquivo novo.
   - Objetos novos no schema `fin` recebem SELECT para `fin_readonly` automaticamente (default privileges).
-- **Interface de leitura = as views** (`v_transactions`, `v_monthly_summary`, `v_monthly_by_category`, `v_installment_plan`, `v_future_commitments`, `v_accounts`, `v_bills`, `v_lost_overrides`, `v_suggestions`, `v_installment_purchases`, `v_bill_status`, `v_unbilled_card`, `v_investments`, `v_sync_runs`). Exceções: a previsão lê `planned_expenses`, `forecast_exclusions` e `goals`, e o a pagar lê `recurring_bills`, que são camada do usuário. API, frontend e MCP consultam as views, não as tabelas.
+- **Interface de leitura = as views** (`v_transactions`, `v_monthly_summary`, `v_monthly_by_category`, `v_installment_plan`, `v_future_commitments`, `v_accounts`, `v_bills`, `v_lost_overrides`, `v_suggestions`, `v_installment_purchases`, `v_bill_status`, `v_unbilled_card`, `v_investments`, `v_sync_runs`). Exceções: a previsão lê `planned_expenses`, `forecast_exclusions` e `goals`, o a pagar e o mês leem `recurring_bills`, `recurring_bill_amounts` e `card_settings` e o mês lê `month_income`, que são camada do usuário. API, frontend e MCP consultam as views, não as tabelas.
 - **Dinheiro:** `numeric(14,2)` no banco, string no Node (`money()`); nunca float.
   - No front, string também. Totais vêm prontos da API.
   - Quando o front precisar somar, usa `somaReais`, que soma em centavos inteiros.
@@ -71,7 +72,7 @@ Servidor: `./deploy.sh usuario@servidor` faz a build linux/amd64 localmente, man
 
    Override que não religou gera aviso e aparece em `v_lost_overrides`. Contas religam por `fingerprint` (subtipo + número; cartão = 4 últimos dígitos).
 3. `signed_amount` = entrada +, saída −, derivado de `type`; nunca do sinal de `amount`.
-4. Dados da Pluggy e camada do usuário (`categories`, `category_rules`, `transaction_overrides`, `user_settings`, `planned_expenses`, `forecast_exclusions`, `goals`, `recurring_bills`) separados: o sync nunca escreve na camada do usuário.
+4. Dados da Pluggy e camada do usuário (`categories`, `category_rules`, `transaction_overrides`, `user_settings`, `planned_expenses`, `forecast_exclusions`, `goals`, `recurring_bills`, `recurring_bill_amounts`, `month_income`, `card_settings`) separados: o sync nunca escreve na camada do usuário.
 5. Overrides referenciam o id interno da transação, que não muda na religação.
 6. Um sync por vez (advisory lock).
 

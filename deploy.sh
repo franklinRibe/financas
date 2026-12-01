@@ -41,7 +41,8 @@ ARQ="$(ssh -n "$DESTINO" uname -m)"
 ssh -n "$DESTINO" 'docker compose version' >/dev/null
 
 passo "Build para $PLATAFORMA (tag :$TAG)"
-OVERRIDE="$(mktemp -t financas-deploy)"
+# Com os X no modelo, funciona no mktemp do Mac e no do Linux (que recusa modelo sem X).
+OVERRIDE="$(mktemp "${TMPDIR:-/tmp}/financas-deploy.XXXXXX")"
 trap 'rm -f "$OVERRIDE"' EXIT
 cat > "$OVERRIDE" <<EOF
 services:

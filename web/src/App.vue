@@ -4,6 +4,7 @@ import Avisos from './components/Avisos.vue';
 import BotaoSync from './components/BotaoSync.vue';
 import type { Page } from './lib/route.ts';
 import PaginaAPagar from './pages/PaginaAPagar.vue';
+import PaginaMes from './pages/PaginaMes.vue';
 import PaginaParcelas from './pages/PaginaParcelas.vue';
 import PaginaPrevisao from './pages/PaginaPrevisao.vue';
 import PaginaRecorrentes from './pages/PaginaRecorrentes.vue';
@@ -14,9 +15,10 @@ import {
   atualizarParcelamentosNovos, atualizarSugestoesPendentes, carregarCategorias, link, parcelamentosNovos, route, sugestoesPendentes, versao,
 } from './store.ts';
 
-const paginas = { visao: PaginaVisao, apagar: PaginaAPagar, transacoes: PaginaTransacoes, sugestoes: PaginaSugestoes, recorrentes: PaginaRecorrentes, parcelas: PaginaParcelas, previsao: PaginaPrevisao };
+const paginas = { visao: PaginaVisao, mes: PaginaMes, apagar: PaginaAPagar, transacoes: PaginaTransacoes, sugestoes: PaginaSugestoes, recorrentes: PaginaRecorrentes, parcelas: PaginaParcelas, previsao: PaginaPrevisao };
 const abas: Array<{ page: Page; rotulo: string }> = [
   { page: 'visao', rotulo: 'Visão geral' },
+  { page: 'mes', rotulo: 'Mês' },
   { page: 'apagar', rotulo: 'A pagar' },
   { page: 'transacoes', rotulo: 'Transações' },
   { page: 'sugestoes', rotulo: 'Sugestões' },

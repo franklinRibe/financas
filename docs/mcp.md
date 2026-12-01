@@ -107,6 +107,7 @@ No Claude Desktop, ficam no botão "+" da conversa. Cada um já diz ao Claude qu
 | `faturas` | faturas: vencimento, total, mínimo, encargos (juros, multa, IOF) e pagamentos | `meses` (padrão 6) |
 | `categorias` | categorias e as regras de cada uma | — |
 | `a_pagar` | o que sai das contas correntes até o próximo salário e se o saldo dá | — |
+| `mes` | o mês do dia 1 ao último, como uma planilha: quanto entra, o que vence (faturas do mês anterior e contas fixas), o que já foi pago e quanto sobra | `mes` (AAAA-MM, padrão o atual) |
 | `previsao` | previsão mês a mês, objetivos, guardado, o que ficou fora da média e, com `valor`, a simulação de uma compra | `meses` (12 a 48), `cenario` (media ou meta), `reserva`, `margem` (padrão 1.000), `valor`, `parcelas`, `mes`, `descricao` |
 
 ### Escrita
@@ -123,6 +124,7 @@ Todas gravam só na camada do usuário e nenhuma apaga nada. O Claude Desktop pe
 | `remover_exclusao_da_previsao` | devolve à média algo que tinha sido excluído |
 | `criar_objetivo` | um objetivo: quanto juntar, quanto já tem, quanto guardar por mês e a partir de quando |
 | `atualizar_objetivo` | muda valor, já guardado, aporte, início ou status (concluído, cancelado) de um objetivo |
+| `definir_entrada_mes` | quanto vai entrar num mês (salário, 13º, férias); sem valor, volta ao automático |
 
 **Para desfazer:**
 

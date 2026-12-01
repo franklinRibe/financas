@@ -9,6 +9,7 @@ import { UserError } from './errors.ts';
 import type { Args, ObjectSchema, PropSchema } from './mcp/schema.ts';
 import { dateInTimezone, shiftMonth } from './normalize.ts';
 import { resumirAPagar, type ItemBruto } from './apagar.ts';
+import { resumirMes } from './mes.ts';
 import { projetar, reais, centavos } from './previsao.ts';
 
 export interface Pools {
@@ -240,6 +241,39 @@ export const SCHEMAS = {
     additionalProperties: false,
   },
   aPagar: { type: 'object', properties: {}, additionalProperties: false },
+  definirFechamentoCartao: {
+    type: 'object',
+    properties: {
+      id: { type: 'integer', minimum: 1, description: 'id do cartão (conta do tipo cartão de crédito)' },
+      dia: { type: 'integer', minimum: 1, maximum: 31, description: 'Dia de fechamento: o que é comprado deste dia em diante vai para a fatura seguinte. Sem dia, volta à estimativa sem fechamento.' },
+    },
+    required: ['id'],
+    additionalProperties: false,
+  },
+  definirValorContaFixaMes: {
+    type: 'object',
+    properties: {
+      id: { type: 'integer', minimum: 1, description: 'id da conta fixa' },
+      mes: { ...MONTH, description: 'Mês do vencimento (AAAA-MM)' },
+      valor: { type: 'number', minimum: 0.01, maximum: 1_000_000, description: 'Valor da conta neste mês. Sem valor, volta à estimativa.' },
+    },
+    required: ['id', 'mes'],
+    additionalProperties: false,
+  },
+  mes: {
+    type: 'object',
+    properties: { mes: { ...MONTH, description: 'Mês (AAAA-MM); padrão: o atual' } },
+    additionalProperties: false,
+  },
+  definirEntradaMes: {
+    type: 'object',
+    properties: {
+      mes: { ...MONTH, description: 'Mês (AAAA-MM)' },
+      valor: { type: 'number', minimum: 0, maximum: 10_000_000, description: 'Quanto vai entrar no mês, em reais. Sem valor, volta ao automático (o que entrou mais o salário previsto).' },
+    },
+    required: ['mes'],
+    additionalProperties: false,
+  },
   statusSync: { type: 'object', properties: {}, additionalProperties: false },
   pedirSync: { type: 'object', properties: {}, additionalProperties: false },
   criarContaFixa: {
@@ -1003,6 +1037,105 @@ export async function atualizarObjetivo({ write }: Pools, args: Args) {
 const addDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /**
+ * Faturas e contas fixas que vencem em [desde, ate): as faturas fechadas, as que ainda vão fechar
+ * (estimativa) e um vencimento por mês de cada conta fixa ativa. A situação é decidida em apagar.ts.
+ */
+async function itensAPagar(read: Db, desde: string, ate: string, hoje: string): Promise<ItemBruto[]> {
+  // Com o dia de fechamento do cartão (fin.card_settings), cada fatura sabe o ciclo dela: do
+  // fechamento anterior (inclusive) ao dela (exclusive). Vai junto, para o app mostrar o período.
+  const faturas = (await read.query<ItemBruto>(
+    `SELECT 'fatura' AS tipo, b.id::int, 'Fatura do ' || b.account AS descricao, b.payer_account_id::int AS conta_id,
+            to_char(b.due_date, 'YYYY-MM-DD') AS vencimento, b.total_amount AS valor, b.paid_amount AS pago,
+            to_char(b.paid_at, 'YYYY-MM-DD') AS pago_em, false AS pago_manual,
+            to_char(fin.card_close_before((b.due_date - interval '1 month')::date, c.close_day), 'YYYY-MM-DD') AS compras_de,
+            to_char(fin.card_close_before(b.due_date, c.close_day) - 1, 'YYYY-MM-DD') AS compras_ate
+     FROM fin.v_bill_status b LEFT JOIN fin.card_settings c ON c.account_id = b.account_id
+     WHERE b.total_amount > 0 AND b.due_date >= $1::date AND b.due_date < $2::date`, [desde, ate])).rows;
+
+  // Faturas que ainda não fecharam: a k-ésima vence k meses depois da última fechada.
+  //   Com o dia de fechamento: tudo o que caiu no ciclo dela e ainda não está numa fatura, inclusive
+  //   as parcelas com data futura.
+  //   Sem ele: a primeira (a aberta) é o que já foi gasto e ainda não está numa fatura, sem as
+  //   parcelas com data futura; as seguintes, só as parcelas com data futura do ciclo delas.
+  const abertas = (await read.query<ItemBruto>(
+    `WITH ult AS (
+       SELECT account_id, max(account) AS account, max(due_date) AS due, max(payer_account_id) AS payer
+       FROM fin.v_bill_status GROUP BY account_id
+     ), v AS (
+       SELECT u.*, k, c.close_day, (u.due + make_interval(months => k))::date AS vence,
+              (u.due + make_interval(months => k - 1))::date - 25 AS de,
+              (u.due + make_interval(months => k))::date - 25 AS ate,
+              fin.card_close_before((u.due + make_interval(months => k - 1))::date, c.close_day) AS abre,
+              fin.card_close_before((u.due + make_interval(months => k))::date, c.close_day) AS fecha
+       FROM ult u LEFT JOIN fin.card_settings c ON c.account_id = u.account_id AND c.close_day IS NOT NULL
+       CROSS JOIN generate_series(1, 24) AS k
+     )
+     SELECT 'fatura_aberta' AS tipo, NULL::int AS id,
+            'Fatura do ' || v.account || CASE WHEN v.k = 1 THEN ' (aberta)' ELSE ' (parcelas já compradas)' END AS descricao,
+            v.payer::int AS conta_id, to_char(v.vence, 'YYYY-MM-DD') AS vencimento, sum(x.amount)::numeric(14,2) AS valor,
+            '0.00' AS pago, NULL AS pago_em, false AS pago_manual,
+            to_char(v.abre, 'YYYY-MM-DD') AS compras_de, to_char(v.fecha - 1, 'YYYY-MM-DD') AS compras_ate
+     FROM v
+     JOIN fin.v_unbilled_card x ON x.account_id = v.account_id AND CASE
+       WHEN v.close_day IS NOT NULL THEN x.local_date >= v.abre AND x.local_date < v.fecha
+       WHEN v.k = 1 THEN x.local_date > v.de AND x.local_date <= $3::date
+       ELSE x.local_date > $3::date AND x.local_date > v.de AND x.local_date <= v.ate END
+     WHERE v.vence >= $1::date AND v.vence < $2::date
+     GROUP BY v.account_id, v.account, v.k, v.vence, v.payer, v.abre, v.fecha
+     HAVING sum(x.amount) > 0`, [desde, ate, hoje])).rows;
+
+  // Contas fixas: um vencimento por mês (o dia, ou o último dia de um mês mais curto). Cada
+  // pagamento com o trecho da descrição, saído de uma conta corrente, vale para o vencimento mais
+  // próximo (empate: o seguinte); assim um mês pago com atraso não adianta o mês seguinte. Valor
+  // esperado: o informado para o mês, senão o fixo da conta, senão o que saiu no vencimento
+  // anterior (o que saiu de verdade passa na frente de todos, em apagar.ts).
+  const fixas = (await read.query<ItemBruto>(
+    `WITH meses AS (
+       SELECT generate_series(date_trunc('month', $1::date) - interval '3 months', date_trunc('month', $2::date) + interval '1 month', interval '1 month')::date AS m
+     ), o AS (
+       SELECT r.id, r.name, r.pattern, r.expected_amount, r.account_id, r.paid_until, r.auto_debit, r.paid_marked_at,
+              (meses.m + (least(r.due_day, extract(day FROM meses.m + interval '1 month - 1 day')::int) - 1))::date AS vence
+       FROM fin.recurring_bills r CROSS JOIN meses
+       WHERE r.status = 'ativa'
+     ), t AS (
+       SELECT DISTINCT ON (o.id, x.id) o.id, o.vence, -x.signed_amount AS valor, x.local_date
+       FROM o JOIN fin.v_transactions x
+         ON x.account_subtype <> 'CREDIT_CARD' AND x.signed_amount < 0
+        AND x.local_date BETWEEN o.vence - 16 AND o.vence + 16
+        AND position(fin.norm_text(o.pattern) IN fin.norm_text(x.bank_description)) > 0
+       ORDER BY o.id, x.id, abs(x.local_date - o.vence), o.vence DESC
+     ), p AS (
+       SELECT id, vence, sum(valor)::numeric(14,2) AS pago, max(local_date) AS pago_em FROM t GROUP BY id, vence
+     )
+     SELECT 'conta_fixa' AS tipo, o.id::int, o.name AS descricao, o.account_id::int AS conta_id, to_char(o.vence, 'YYYY-MM-DD') AS vencimento,
+            coalesce(ba.amount, o.expected_amount, (SELECT p2.pago FROM p p2 WHERE p2.id = o.id AND p2.vence < o.vence ORDER BY p2.vence DESC LIMIT 1)) AS valor,
+            ba.amount IS NOT NULL AS valor_informado,
+            coalesce(p.pago, 0)::numeric(14,2) AS pago, to_char(p.pago_em, 'YYYY-MM-DD') AS pago_em,
+            (o.paid_until IS NOT NULL AND o.vence <= o.paid_until) AS pago_manual,
+            to_char(o.paid_marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS marcado_em,
+            o.auto_debit AS debito_automatico
+     FROM o LEFT JOIN p ON p.id = o.id AND p.vence = o.vence
+     LEFT JOIN fin.recurring_bill_amounts ba ON ba.bill_id = o.id AND ba.month = date_trunc('month', o.vence)::date
+     WHERE o.vence >= $1::date AND o.vence < $2::date`, [desde, ate])).rows;
+
+  return [...faturas, ...abertas, ...fixas];
+}
+
+/** Contas correntes visíveis, com o saldo e a última atualização da Pluggy. */
+async function contasCorrentes(read: Db) {
+  return (await read.query<{ id: number; conta: string; saldo: string; atualizado_em: string | null }>(
+    `SELECT id::int, name AS conta, coalesce(balance, 0)::numeric(14,2) AS saldo, bank_data_updated_at AS atualizado_em
+     FROM fin.v_accounts WHERE subtype = 'CHECKING_ACCOUNT' AND NOT coalesce(is_hidden, false)
+     ORDER BY balance DESC NULLS LAST, name`)).rows;
+}
+
+const paraApagar = (contas: Awaited<ReturnType<typeof contasCorrentes>>) => contas.map(({ id, conta, saldo, atualizado_em }) => ({
+  id, conta, saldo,
+  dados_ate: atualizado_em ? dateInTimezone(new Date(atualizado_em)) : null,
+  atualizado_em: atualizado_em ? new Date(atualizado_em).toISOString() : null,
+}));
+
+/**
  * O que sai das contas do último salário até o próximo: faturas fechadas (pagas quando o pagamento
  * chega no cartão), a fatura aberta que vence antes do salário (estimativa: o que já foi gasto) e
  * as contas fixas (pagas quando aparece um pagamento com o trecho da descrição, em qualquer conta).
@@ -1026,72 +1159,11 @@ export async function aPagar(read: Db, _args: Args = {}) {
   const limiteAtraso = addDias(hoje, -15);
   const desde = inicioCiclo < limiteAtraso ? inicioCiclo : limiteAtraso;
 
-  const contas = (await read.query<{ id: number; conta: string; saldo: string; atualizado_em: string | null }>(
-    `SELECT id::int, name AS conta, coalesce(balance, 0)::numeric(14,2) AS saldo, bank_data_updated_at AS atualizado_em
-     FROM fin.v_accounts WHERE subtype = 'CHECKING_ACCOUNT' AND NOT coalesce(is_hidden, false)
-     ORDER BY balance DESC NULLS LAST, name`)).rows;
-
-  const faturas = (await read.query<ItemBruto>(
-    `SELECT 'fatura' AS tipo, id::int, 'Fatura do ' || account AS descricao, payer_account_id::int AS conta_id,
-            to_char(due_date, 'YYYY-MM-DD') AS vencimento, total_amount AS valor, paid_amount AS pago,
-            to_char(paid_at, 'YYYY-MM-DD') AS pago_em, false AS pago_manual
-     FROM fin.v_bill_status WHERE total_amount > 0 AND due_date >= $1::date AND due_date < $2::date`, [desde, proximo])).rows;
-
-  // Fatura aberta que vence antes do salário: um mês depois da última fechada; o valor é o que já
-  // foi gasto no cartão e ainda não está numa fatura (sem as parcelas com data futura).
-  const abertas = (await read.query<ItemBruto>(
-    `WITH ult AS (
-       SELECT account_id, max(account) AS account, max(due_date) AS due, max(payer_account_id) AS payer
-       FROM fin.v_bill_status GROUP BY account_id
-     )
-     SELECT 'fatura_aberta' AS tipo, NULL::int AS id, 'Fatura do ' || u.account || ' (aberta)' AS descricao, u.payer::int AS conta_id,
-            to_char((u.due + interval '1 month')::date, 'YYYY-MM-DD') AS vencimento, sum(x.amount)::numeric(14,2) AS valor,
-            '0.00' AS pago, NULL AS pago_em, false AS pago_manual
-     FROM ult u
-     JOIN fin.v_unbilled_card x ON x.account_id = u.account_id AND x.local_date > u.due - 25 AND x.local_date <= $3::date
-     WHERE (u.due + interval '1 month')::date >= $1::date AND (u.due + interval '1 month')::date < $2::date
-     GROUP BY u.account_id, u.account, u.due, u.payer
-     HAVING sum(x.amount) > 0`, [desde, proximo, hoje])).rows;
-
-  // Contas fixas: um vencimento por mês (o dia, ou o último dia de um mês mais curto). Cada
-  // pagamento com o trecho da descrição, saído de uma conta corrente, vale para o vencimento mais
-  // próximo (empate: o seguinte); assim um mês pago com atraso não adianta o mês seguinte. Sem
-  // valor fixo, espera-se o que saiu no vencimento anterior.
-  const fixas = (await read.query<ItemBruto>(
-    `WITH meses AS (
-       SELECT generate_series(date_trunc('month', $1::date) - interval '3 months', date_trunc('month', $2::date) + interval '1 month', interval '1 month')::date AS m
-     ), o AS (
-       SELECT r.id, r.name, r.pattern, r.expected_amount, r.account_id, r.paid_until, r.auto_debit, r.paid_marked_at,
-              (meses.m + (least(r.due_day, extract(day FROM meses.m + interval '1 month - 1 day')::int) - 1))::date AS vence
-       FROM fin.recurring_bills r CROSS JOIN meses
-       WHERE r.status = 'ativa'
-     ), t AS (
-       SELECT DISTINCT ON (o.id, x.id) o.id, o.vence, -x.signed_amount AS valor, x.local_date
-       FROM o JOIN fin.v_transactions x
-         ON x.account_subtype <> 'CREDIT_CARD' AND x.signed_amount < 0
-        AND x.local_date BETWEEN o.vence - 16 AND o.vence + 16
-        AND position(fin.norm_text(o.pattern) IN fin.norm_text(x.bank_description)) > 0
-       ORDER BY o.id, x.id, abs(x.local_date - o.vence), o.vence DESC
-     ), p AS (
-       SELECT id, vence, sum(valor)::numeric(14,2) AS pago, max(local_date) AS pago_em FROM t GROUP BY id, vence
-     )
-     SELECT 'conta_fixa' AS tipo, o.id::int, o.name AS descricao, o.account_id::int AS conta_id, to_char(o.vence, 'YYYY-MM-DD') AS vencimento,
-            coalesce(o.expected_amount, (SELECT p2.pago FROM p p2 WHERE p2.id = o.id AND p2.vence < o.vence ORDER BY p2.vence DESC LIMIT 1)) AS valor,
-            coalesce(p.pago, 0)::numeric(14,2) AS pago, to_char(p.pago_em, 'YYYY-MM-DD') AS pago_em,
-            (o.paid_until IS NOT NULL AND o.vence <= o.paid_until) AS pago_manual,
-            to_char(o.paid_marked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS marcado_em,
-            o.auto_debit AS debito_automatico
-     FROM o LEFT JOIN p ON p.id = o.id AND p.vence = o.vence
-     WHERE o.vence >= $1::date AND o.vence < $2::date`, [desde, proximo])).rows;
-
+  const contas = await contasCorrentes(read);
   const resumo = resumirAPagar({
     hoje, inicio_ciclo: inicioCiclo, limite_atraso: limiteAtraso,
-    contas: contas.map(({ id, conta, saldo, atualizado_em }) => ({
-      id, conta, saldo,
-      dados_ate: atualizado_em ? dateInTimezone(new Date(atualizado_em)) : null,
-      atualizado_em: atualizado_em ? new Date(atualizado_em).toISOString() : null,
-    })),
-    itens: [...faturas, ...abertas, ...fixas],
+    contas: paraApagar(contas),
+    itens: await itensAPagar(read, desde, proximo, hoje),
   });
   const nomes = new Map((await read.query<{ id: number; name: string }>('SELECT id::int, name FROM fin.v_accounts')).rows.map((a) => [a.id, a.name]));
   const contasFixas = (await read.query(
@@ -1116,6 +1188,75 @@ export async function aPagar(read: Db, _args: Args = {}) {
     itens: resumo.itens.map((i) => ({ ...i, conta: i.conta_id === null ? null : nomes.get(i.conta_id) ?? null })),
     contas_fixas: contasFixas,
   };
+}
+
+// --- o mês, como uma planilha (entrada prevista em fin.month_income, migration 0015) ----------
+
+/**
+ * O mês do dia 1 ao último: quanto entra (o informado pelo usuário; sem ele, o que entrou mais o
+ * salário previsto enquanto não cai), o que vence no mês (faturas, que são as compras do mês
+ * anterior, e contas fixas), o que já foi pago e quanto sobra.
+ */
+export async function mes(read: Db, args: Args) {
+  const hoje = today();
+  const m = typeof args.mes === 'string' ? args.mes : hoje.slice(0, 7);
+  const inicio = `${m}-01`;
+  const fim = `${shiftMonth(inicio, 1).slice(0, 7)}-01`;
+
+  const recebidas = (await read.query<{ descricao: string; valor: string; data: string; salario: boolean }>(
+    `SELECT coalesce(category, 'Sem categoria') AS descricao, sum(signed_amount)::numeric(14,2) AS valor,
+            to_char(max(local_date), 'YYYY-MM-DD') AS data, coalesce(category = 'Salário', false) AS salario
+     FROM fin.v_transactions
+     WHERE flow = 'income' AND NOT ignored AND account_subtype <> 'CREDIT_CARD' AND local_date >= $1::date AND local_date < $2::date
+     GROUP BY 1, 4 ORDER BY 4 DESC, 2 DESC`, [inicio, fim])).rows;
+  // O salário do último mês que teve salário, antes deste mês e do atual: o total (adiantamento e
+  // saldo, ou duas pessoas, entram juntos) e o dia do último pagamento.
+  const antesDe = m < hoje.slice(0, 7) ? inicio : `${hoje.slice(0, 7)}-01`;
+  const sal = (await read.query<{ data: string; valor: string }>(
+    `SELECT to_char(max(local_date), 'YYYY-MM-DD') AS data, sum(signed_amount)::numeric(14,2) AS valor
+     FROM fin.v_transactions
+     WHERE flow = 'income' AND category = 'Salário' AND NOT ignored AND local_date >= $1::date - interval '3 months' AND local_date < $1::date
+     GROUP BY date_trunc('month', local_date) ORDER BY date_trunc('month', local_date) DESC LIMIT 1`, [antesDe])).rows[0] ?? null;
+  const informada = (await read.query<{ valor: string | null }>(
+    'SELECT expected_amount AS valor FROM fin.month_income WHERE month = $1::date', [inicio])).rows[0]?.valor ?? null;
+
+  const { itens } = resumirAPagar({
+    hoje, inicio_ciclo: inicio, limite_atraso: inicio,
+    contas: paraApagar(await contasCorrentes(read)),
+    itens: await itensAPagar(read, inicio, fim, hoje),
+  });
+  const nomes = new Map((await read.query<{ id: number; name: string }>('SELECT id::int, name FROM fin.v_accounts')).rows.map((a) => [a.id, a.name]));
+  const resumo = resumirMes({
+    mes: m, mes_atual: hoje.slice(0, 7), informada, recebidas,
+    salario_referencia: sal,
+    itens,
+  });
+  // Os cartões e o dia de fechamento de cada um (para o usuário cadastrar).
+  const cartoes = (await read.query<{ id: number; nome: string; dia_fechamento: number | null }>(
+    `SELECT a.id::int, a.name AS nome, c.close_day::int AS dia_fechamento
+     FROM fin.v_accounts a LEFT JOIN fin.card_settings c ON c.account_id = a.id
+     WHERE a.subtype = 'CREDIT_CARD' AND NOT coalesce(a.is_hidden, false) ORDER BY a.name`)).rows;
+  return { hoje, ...resumo, itens: resumo.itens.map((i) => ({ ...i, conta: i.conta_id === null ? null : nomes.get(i.conta_id) ?? null })), cartoes };
+}
+
+/** Dia de fechamento de um cartão (fecha dia D: o que é comprado do dia D em diante vai para a fatura seguinte). Sem dia, volta à estimativa sem fechamento. */
+export async function definirFechamentoCartao({ read, write }: Pools, { id, dia }: Args) {
+  const r = await read.query(`SELECT 1 FROM fin.v_accounts WHERE id = $1 AND subtype = 'CREDIT_CARD'`, [id]);
+  if (!r.rowCount) throw new UserError('Cartão não encontrado.', 404);
+  await write.query(
+    `INSERT INTO fin.card_settings (account_id, close_day) VALUES ($1, $2)
+     ON CONFLICT (account_id) DO UPDATE SET close_day = EXCLUDED.close_day, updated_at = now()`,
+    [id, dia ?? null]);
+  return { ok: true, id, dia: dia ?? null };
+}
+
+/** Quanto vai entrar no mês (o usuário sabe: salário, 13º, férias). Sem valor, volta ao automático. */
+export async function definirEntradaMes({ write }: Pools, { mes: m, valor }: Args) {
+  await write.query(
+    `INSERT INTO fin.month_income (month, expected_amount) VALUES ($1::date, round($2::numeric, 2))
+     ON CONFLICT (month) DO UPDATE SET expected_amount = EXCLUDED.expected_amount, updated_at = now()`,
+    [`${m}-01`, valor ?? null]);
+  return { ok: true, mes: m, valor: valor === undefined ? null : Number(valor).toFixed(2) };
 }
 
 // --- botão "Sincronizar" (migration 0013) ----------------------------------------------------
@@ -1189,6 +1330,17 @@ export async function atualizarContaFixa({ read, write }: Pools, args: Args) {
   const { rowCount } = await write.query(`UPDATE fin.recurring_bills SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, params);
   if (!rowCount) throw new UserError('Conta fixa não encontrada.', 404);
   return { ok: true, id: args.id };
+}
+
+/** O valor de uma conta fixa num mês (a conta chegou). Sem valor, volta à estimativa. */
+export async function definirValorContaFixaMes({ read, write }: Pools, { id, mes: m, valor }: Args) {
+  const existe = await read.query(`SELECT 1 FROM fin.recurring_bills WHERE id = $1 AND status = 'ativa'`, [id]);
+  if (!existe.rowCount) throw new UserError('Conta fixa não encontrada.', 404);
+  await write.query(
+    `INSERT INTO fin.recurring_bill_amounts (bill_id, month, amount) VALUES ($1, $2::date, round($3::numeric, 2))
+     ON CONFLICT (bill_id, month) DO UPDATE SET amount = EXCLUDED.amount, updated_at = now()`,
+    [id, `${m}-01`, valor ?? null]);
+  return { ok: true, id, mes: m, valor: valor === undefined ? null : Number(valor).toFixed(2) };
 }
 
 /** Tira uma transação dos relatórios (ou devolve). Fica em transaction_overrides, como a categoria. */

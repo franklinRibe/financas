@@ -44,12 +44,12 @@ describe('MCP (integração)', { skip: process.env.TEST_PG_URL ? false : 'defina
     const names = res.result.tools.map((t: { name: string }) => t.name).sort();
     assert.deepEqual(names, [
       'a_pagar', 'atualizar_objetivo', 'atualizar_planejado', 'buscar_transacoes', 'categorias', 'compromissos_futuros', 'contas',
-      'criar_objetivo', 'criar_regra', 'definir_categoria', 'excluir_da_previsao', 'faturas', 'gastos_por_categoria',
-      'gastos_recorrentes', 'planejar_gasto', 'previsao', 'remover_exclusao_da_previsao', 'resumo_mensal',
+      'criar_objetivo', 'criar_regra', 'definir_categoria', 'definir_entrada_mes', 'excluir_da_previsao', 'faturas', 'gastos_por_categoria',
+      'gastos_recorrentes', 'mes', 'planejar_gasto', 'previsao', 'remover_exclusao_da_previsao', 'resumo_mensal',
     ]);
     const writes = res.result.tools.filter((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === false);
     assert.deepEqual(writes.map((t: { name: string }) => t.name).sort(), [
-      'atualizar_objetivo', 'atualizar_planejado', 'criar_objetivo', 'criar_regra', 'definir_categoria', 'excluir_da_previsao',
+      'atualizar_objetivo', 'atualizar_planejado', 'criar_objetivo', 'criar_regra', 'definir_categoria', 'definir_entrada_mes', 'excluir_da_previsao',
       'planejar_gasto', 'remover_exclusao_da_previsao',
     ]);
   });

@@ -402,6 +402,32 @@ h2 { font-size: 1rem; margin: 0 0 2px; }
 @media (max-width: 920px) { .form-objetivo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .form-objetivo-motivo { grid-column: 1 / -1; } }
 @media (max-width: 540px) { .form-objetivo { grid-template-columns: minmax(0, 1fr); } }
 
+/* --- mês (a planilha do mês) ---------------------------------------------- */
+.titulo-mes::first-letter { text-transform: uppercase; }
+.planilha-mes .col-check { width: 34px; padding-right: 0; }
+.check { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--border-strong); font-size: 0.72rem; font-weight: 700; line-height: 1; }
+.check-paga { background: var(--good); border-color: var(--good); color: #fff; }
+.check-atrasada { border-color: var(--bad); }
+.planilha-mes tr.linha-paga td { color: var(--muted); }
+.planilha-mes tfoot td { padding: 10px 12px; border-top: 1px solid var(--border-strong); background: var(--surface-2); }
+.valor-editavel { appearance: none; border: 0; border-bottom: 1px dashed var(--border-strong); background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 1px 2px; border-radius: 4px 4px 0 0; white-space: nowrap; }
+.valor-editavel:hover { background: var(--surface-2); border-bottom-color: var(--text); }
+.valor-editavel .lapis { color: var(--faint); margin-left: 5px; font-size: 0.85em; }
+.celula-valor { position: relative; }
+.escondido { visibility: hidden; }
+.valor-edicao { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: row-reverse; gap: 4px; align-items: center; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 20px rgb(0 0 0 / 0.14); }
+.valor-campo { width: 112px; text-align: right; padding: 3px 6px; }
+.lista-fechamento { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; font-size: 0.9rem; }
+.lista-fechamento li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.form-fechamento { display: flex; gap: 6px; align-items: center; }
+.form-fechamento label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.form-fechamento .campo { width: 56px; text-align: center; }
+.lista-entradas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.9rem; }
+.lista-entradas li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.lista-entradas .entrada-prevista { border-top: 1px dashed var(--border-strong); padding-top: 8px; }
+.form-entrada .rotulo-campo { margin-top: 0; }
+.form-entrada .sub { margin-top: 6px; }
+
 /* --- celular -------------------------------------------------------------- */
 /* Só aparece no celular (ex.: "meses" depois de "3 de 6", que no computador está no cabeçalho). */
 .so-celular { display: none; }
@@ -454,7 +480,7 @@ h2 { font-size: 1rem; margin: 0 0 2px; }
    * As quebras são os ::before/::after da linha, com largura de 100%.
    */
   .tabela-m thead { display: none; }
-  .tabela-m, .tabela-m tbody { display: block; }
+  .tabela-m, .tabela-m tbody, .tabela-m tfoot { display: block; }
   .tabela-m tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 3px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
   .tabela-m tbody tr:last-child { border-bottom: 0; }
   .tabela-m tr::before, .tabela-m tr::after { content: ""; flex-basis: 100%; height: 0; }
@@ -486,4 +512,7 @@ h2 { font-size: 1rem; margin: 0 0 2px; }
   .tabela-m-grade .m-2 { flex-wrap: wrap; row-gap: 0; }
   .tabela-m-grade .de-planejado { flex: 1 0 100%; text-align: right; }
   .filtros .filtro-largo { grid-column: 1 / -1; }
+  .planilha-mes .col-check { display: none; }
+  .planilha-mes tfoot tr { border-bottom: 0; background: var(--surface-2); }
+  .planilha-mes tfoot td { background: none; border: 0; padding: 0; }
 }

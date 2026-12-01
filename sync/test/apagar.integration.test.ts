@@ -10,6 +10,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { startWebServer } from '../src/api/server.ts';
+import { mesmoDiaEm } from '../src/mes.ts';
 import { dateInTimezone } from '../src/normalize.ts';
 import { createSeededDb, type SeededDb } from './fixture-db.ts';
 
@@ -190,5 +191,68 @@ describe('a pagar até o próximo salário (integração)', { skip: process.env.
     assert.equal(r.itens.find((i: any) => i.descricao === 'Financ').situacao, 'atrasada');
     assert.equal(r.itens.find((i: any) => i.descricao === 'Condomínio').fora_do_saldo, false);
     assert.equal(r.ja_saiu, '0.00');
+  });
+  test('mês: entrada, o que vence no mês, pago e sobra; entrada informada', async () => {
+    const m = dia(0).slice(0, 7);
+    let r = (await get(`/api/mes?mes=${m}`)).json;
+    assert.equal(r.mes, m);
+    assert.ok(r.itens.length > 0);
+    assert.ok(r.itens.every((i: any) => i.vencimento.startsWith(m)), 'só o que vence no mês');
+    const soma = r.itens.reduce((s: number, i: any) => s + Number(i.valor ?? 0), 0);
+    assert.equal(r.sai, soma.toFixed(2));
+    assert.equal(Number(r.pago) + Number(r.falta_pagar), Number(r.sai));
+    if (dia(-2).startsWith(m)) {
+      assert.equal(r.salario_previsto, null, 'o salário já caiu neste mês');
+      assert.ok(r.recebidas.some((x: any) => x.salario && x.valor === '8000.00'));
+    } else {
+      // Mês passado teve o salário do dia 5 (fixture) e o de dia(-2): 16 mil, que ainda não caíram neste mês.
+      assert.deepEqual(r.salario_previsto, { data: mesmoDiaEm(dia(-2), m), valor: '16000.00' }, 'o salário do mês ainda não caiu');
+    }
+    assert.equal(r.entrada_origem, 'automatica');
+    assert.equal(r.sobra, (Number(r.entrada) - soma).toFixed(2));
+
+    assert.equal((await post('/api/mes/entrada', { mes: m, valor: 12345.6 })).status, 200);
+    r = (await get(`/api/mes?mes=${m}`)).json;
+    assert.deepEqual([r.entrada, r.entrada_origem], ['12345.60', 'informada']);
+    assert.equal(r.sobra, (12345.6 - soma).toFixed(2));
+    assert.equal((await post('/api/mes/entrada', { mes: m })).status, 200, 'sem valor: volta ao automático');
+    assert.equal((await get(`/api/mes?mes=${m}`)).json.entrada_origem, 'automatica');
+    assert.equal((await post('/api/mes/entrada', { mes: '2030-13', valor: 1 })).status, 400);
+    assert.equal((await get('/api/mes?mes=2030-1')).status, 400);
+    await assert.rejects(seeded.write.query('DELETE FROM fin.month_income'), /permission denied/);
+    await assert.rejects(seeded.read.query(`INSERT INTO fin.month_income (month) VALUES ('2030-01-01')`), /read-only|permission denied/);
+  });
+
+  test('mês futuro: a fatura que ainda não fechou traz as parcelas já compradas', async () => {
+    // A última fatura fechada vence em dia(4); a parcela de dia(20) cai na seguinte à aberta.
+    const m = (await seeded.app.query<{ m: string }>(`SELECT to_char($1::date + interval '2 months', 'YYYY-MM') AS m`, [dia(4)])).rows[0]!.m;
+    const r = (await get(`/api/mes?mes=${m}`)).json;
+    const f = r.itens.find((i: any) => i.tipo === 'fatura_aberta');
+    assert.ok(f, 'fatura com as parcelas');
+    assert.match(f.descricao, /parcelas já compradas/);
+    assert.deepEqual([f.valor, f.estimado, f.situacao], ['999.00', true, 'a_pagar']);
+    assert.equal(r.tem_estimativa, true);
+  });
+  test('valor de uma conta fixa no mês: vale até o pagamento aparecer no banco, que passa na frente', async () => {
+    assert.equal((await post('/api/contas-fixas', { nome: 'Gás', padrao: 'gas encanado xyz', dia: diaDoMes(dia(5)), conta_id: conta })).status, 200);
+    let r = (await get('/api/a-pagar')).json;
+    const gas = r.contas_fixas.find((c: any) => c.nome === 'Gás');
+    const m = dia(5).slice(0, 7);
+    const doMes = async () => (await get(`/api/mes?mes=${m}`)).json.itens.find((i: any) => i.descricao === 'Gás');
+    assert.equal((await doMes()).valor, null, 'sem valor fixo nem mês anterior: desconhecido');
+
+    assert.equal((await post(`/api/contas-fixas/${gas.id}/valor-mes`, { mes: m, valor: 123.45 })).status, 200);
+    let g = await doMes();
+    assert.deepEqual([g.valor, g.valor_informado, g.situacao], ['123.45', true, 'a_pagar']);
+
+    await inserir(conta, dia(5), 'DEBITO GAS ENCANADO XYZ', -130);
+    g = await doMes();
+    assert.deepEqual([g.valor, g.valor_informado, g.situacao], ['130.00', false, 'paga'], 'o que saiu de verdade manda');
+
+    assert.equal((await post(`/api/contas-fixas/${gas.id}/valor-mes`, { mes: m })).status, 200, 'sem valor: volta à estimativa');
+    assert.equal((await post('/api/contas-fixas/999999/valor-mes', { mes: m, valor: 1 })).status, 404);
+    assert.equal((await post(`/api/contas-fixas/${gas.id}/valor-mes`, { mes: m, valor: 0 })).status, 400);
+    await assert.rejects(seeded.write.query('DELETE FROM fin.recurring_bill_amounts'), /permission denied/);
+    await assert.rejects(seeded.read.query(`INSERT INTO fin.recurring_bill_amounts (bill_id, month, amount) VALUES (${gas.id}, '2030-01-01', 1)`), /read-only|permission denied/);
   });
 });

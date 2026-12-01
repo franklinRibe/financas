@@ -1,6 +1,6 @@
 // Rotas por hash (#/transacoes?categoria=Saúde): sem vue-router, sem servidor para reescrever URL.
 
-export const PAGES = ['visao', 'apagar', 'transacoes', 'sugestoes', 'recorrentes', 'parcelas', 'previsao'] as const;
+export const PAGES = ['visao', 'mes', 'apagar', 'transacoes', 'sugestoes', 'recorrentes', 'parcelas', 'previsao'] as const;
 export type Page = (typeof PAGES)[number];
 export type Query = Record<string, string>;
 
