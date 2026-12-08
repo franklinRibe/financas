@@ -31,7 +31,7 @@ Node 24 roda o TypeScript direto (type stripping), sem build no backend.
 
 ## Convenções
 
-As regras completas estão em [CLAUDE.md](CLAUDE.md), que também serve de guia para quem contribui com ajuda de IA. As principais:
+As regras completas para agentes de código estão em [AGENTS.md](AGENTS.md) (Codex) e [CLAUDE.md](CLAUDE.md) (Claude Code). As principais:
 
 - **Dependências mínimas e com versão fixa.** Pergunte numa issue antes de adicionar uma.
 - **Migrations:** SQL puro em `db/migrations/NNNN_nome.sql`. Migration aplicada nunca é editada (o runner recusa checksum diferente): mudança é sempre um arquivo novo.

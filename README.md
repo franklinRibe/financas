@@ -24,7 +24,7 @@ Os seus dados ficam no seu computador. Nada é enviado a terceiros, a não ser q
   - **Parcelas:** o que já está comprometido nos próximos meses.
   - **Posso comprar?:** previsão de 1 a 4 anos, objetivos e simulação de compra.
 - **Categorias e regras** que recategorizam o histórico inteiro na hora.
-- **Sugestões de categoria por IA** (opcional, Claude Haiku). Nada muda até você aplicar.
+- **Sugestões de categoria por IA** (opcional): configure **uma única chave**, Anthropic ou OpenAI. Se ambas estiverem preenchidas, o serviço `sync` falha ao iniciar; veja [como configurar](docs/ia.md). Nada muda até você aplicar as sugestões.
 - **MCP** para conversar com os seus dados no Claude Desktop ou no Claude Code: 10 ferramentas de leitura, 8 de escrita com confirmação e 4 prompts prontos ([guia](docs/mcp.md)).
 - **Backup diário** criptografado com [age](https://age-encryption.org).
 - **Servidor em casa** (opcional): publica num PC com Linux e abre no celular pelo Tailscale.
@@ -33,7 +33,7 @@ Os seus dados ficam no seu computador. Nada é enviado a terceiros, a não ser q
 
 - Docker com Compose v2 (Docker Desktop no macOS e no Windows com WSL 2; Docker Engine no Linux).
 - Conta no Meu Pluggy com os seus bancos conectados, e uma aplicação no Dashboard da Pluggy ([passo a passo](docs/pluggy.md)).
-- Opcionais: chave da API da Anthropic (sugestões por IA), `age` (backup criptografado), Tailscale (acesso de outros aparelhos).
+- Opcionais: **uma** chave de API (Anthropic **ou** OpenAI) para sugestões por IA; `age` (backup criptografado); Tailscale (acesso de outros aparelhos).
 
 ## Instalar
 
@@ -78,7 +78,7 @@ O [guia do MCP](docs/mcp.md) cobre:
 | [docs/pluggy.md](docs/pluggy.md) | conectar os bancos e pegar as credenciais |
 | [docs/app.md](docs/app.md) | as telas do app e como a previsão é feita |
 | [docs/operacao.md](docs/operacao.md) | comandos do dia a dia, regras de categoria, conferências e problemas comuns |
-| [docs/ia.md](docs/ia.md) | sugestões de categoria por IA: o que vai para a Anthropic e as defesas |
+| [docs/ia.md](docs/ia.md) | sugestões de categoria por IA: provedores, dados enviados e defesas |
 | [docs/mcp.md](docs/mcp.md) | conversar com os dados no Claude |
 | [docs/backup.md](docs/backup.md) | backup criptografado e restore |
 | [docs/servidor.md](docs/servidor.md) | rodar num servidor em casa e abrir no celular |

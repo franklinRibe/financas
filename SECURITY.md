@@ -29,14 +29,14 @@ O app foi feito para rodar na máquina do próprio usuário, ou num servidor den
 
 **Segredos**
 
-- As credenciais da Pluggy e a chave da Anthropic ficam só no `.env`, que não vai para o git.
-- A chave da Anthropic só chega ao container do `sync`.
+- As credenciais da Pluggy e as chaves de IA ficam só no `.env`, que não vai para o git.
+- A chave do provedor de IA selecionado só chega ao container do `sync`.
 - Os logs não mostram segredos, ids completos nem payloads.
 - O arquivo `.claude/settings.json` impede o Claude Code de ler o `.env`, chaves e backups.
 
 **IA**
 
-- Para a API da Anthropic vão só descrição, valor e data, mais os nomes das categorias e, se configurado, o nome do titular.
+- Para o provedor de IA selecionado vão só descrição, valor e data, mais os nomes das categorias e, se configurado, o nome do titular.
 - As descrições são tratadas como dados de terceiros que podem trazer injeção de prompt. As defesas estão em [docs/ia.md](docs/ia.md).
 - Uma sugestão nunca vira categoria sem o usuário aplicar.
 

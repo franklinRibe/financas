@@ -1,6 +1,6 @@
-// Classificação automática por IA (Claude Haiku) do que nenhuma regra pegou.
+// Classificação automática por IA do que nenhuma regra pegou.
 //
-// O que vai para a API da Anthropic: só descrição, valor e data de UMA transação por
+// O que vai para a API selecionada: só descrição, valor e data de UMA transação por
 // estabelecimento (a mais recente), mais os nomes das categorias. Nada de conta, id interno,
 // CPF ou payload da Pluggy. O resultado vira sugestão (fin.category_suggestions, migration
 // 0006); nenhum relatório muda até o usuário aplicar a sugestão no app.
@@ -10,6 +10,8 @@ import type { Db } from './db.ts';
 import { errorMessage } from './log.ts';
 
 export const DEFAULT_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
+export type ClassifyProvider = 'anthropic' | 'openai';
 
 export interface CategoryRef {
   nome: string;
@@ -31,6 +33,7 @@ export interface Classification {
 }
 
 export interface ClassifyOptions {
+  provider?: ClassifyProvider;
   model: string;
   /** Nome do titular: Pix para ele mesmo é transferência entre contas. */
   owner?: string;
@@ -40,6 +43,7 @@ export interface ClassifyOptions {
 
 export interface ClassifyConfig extends ClassifyOptions {
   apiKey: string;
+  provider: ClassifyProvider;
 }
 
 export interface ClassifyResult {
@@ -52,18 +56,60 @@ export interface ClassifyResult {
   warnings: string[];
 }
 
-/** Liga a classificação só com ANTHROPIC_API_KEY (ou ANTHROPIC_API_KEY_FILE). */
+/** Ativa com exatamente uma chave. Sem nenhuma, a classificação fica desligada. */
 export function loadClassifyConfig(env: NodeJS.ProcessEnv = process.env): ClassifyConfig | null {
-  const apiKey = readValue(env, 'ANTHROPIC_API_KEY');
-  if (!apiKey) return null;
+  const anthropicKey = readValue(env, 'ANTHROPIC_API_KEY');
+  const openaiKey = readValue(env, 'OPENAI_API_KEY');
+  if (anthropicKey && openaiKey) {
+    throw new Error('Configure apenas uma chave de IA: escolha ANTHROPIC_API_KEY ou OPENAI_API_KEY e deixe a outra vazia.');
+  }
+  const provider: ClassifyProvider | null = anthropicKey ? 'anthropic' : openaiKey ? 'openai' : null;
+  if (!provider) return null;
+  const apiKey = provider === 'openai' ? openaiKey! : anthropicKey!;
   const owner = env.CLASSIFY_OWNER_NAME?.trim();
   return {
     apiKey,
-    model: env.CLASSIFY_MODEL?.trim() || DEFAULT_MODEL,
+    provider,
+    model: env.CLASSIFY_MODEL?.trim() || (provider === 'openai' ? DEFAULT_OPENAI_MODEL : DEFAULT_MODEL),
     ...(owner ? { owner } : {}),
     batchSize: 40,
     maxKeys: 1000,
   };
+}
+
+/** Pedido compatível com Chat Completions da OpenAI e saída estruturada estrita. */
+export function buildOpenAIRequest(
+  itens: ItemToClassify[], categorias: CategoryRef[], opts: Pick<ClassifyOptions, 'model' | 'owner'>,
+): Record<string, unknown> {
+  const enviados = itens.map(({ id, descricao, valor, data }) => ({ id, descricao, valor, data }));
+  return {
+    model: opts.model,
+    messages: [
+      { role: 'system', content: systemPrompt(categorias, opts.owner) },
+      { role: 'user', content: JSON.stringify(enviados) },
+    ],
+    response_format: {
+      type: 'json_schema',
+      json_schema: { name: 'classificacoes', strict: true, schema: outputSchema(categorias) },
+    },
+  };
+}
+
+async function requestOpenAI(apiKey: string, body: Record<string, unknown>) {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) throw new Error('A API da OpenAI recusou a chave. Confira OPENAI_API_KEY no .env.');
+    throw new Error(`OpenAI HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+  }
+  return response.json() as Promise<{
+    choices?: Array<{ finish_reason?: string; message?: { content?: string | null; refusal?: string | null } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  }>;
 }
 
 // O que cabe em cada categoria (as iniciais da migration 0002 e as criadas depois). Categoria sem dica vai só com o nome.
@@ -216,7 +262,7 @@ export function parseResponse(texto: string, itens: ItemToClassify[], categorias
  * Recusa ou resposta inválida num lote: aviso e segue (o lote volta na próxima rodada).
  * Chave recusada pela API: erro (não adianta continuar).
  */
-export async function classifyPending(db: Db, client: Anthropic, opts: ClassifyOptions): Promise<ClassifyResult> {
+export async function classifyPending(db: Db, client: Anthropic | null, opts: ClassifyOptions & { apiKey?: string }): Promise<ClassifyResult> {
   const result: ClassifyResult = { keys: 0, suggested: 0, uncertain: 0, requests: 0, inputTokens: 0, outputTokens: 0, warnings: [] };
 
   const { rows: categorias } = await db.query<CategoryRef>(
@@ -249,29 +295,50 @@ export async function classifyPending(db: Db, client: Anthropic, opts: ClassifyO
   for (const lote of lotes) {
     const itens = lote.map((p, i) => ({ id: i + 1, descricao: p.example, valor: p.valor, data: p.data }));
 
-    let response: Anthropic.Message;
+    let texto: string;
+    let refused = false;
+    let truncated = false;
+    let inputTokens = 0;
+    let outputTokens = 0;
     try {
-      response = await client.messages.create(buildRequest(itens, categorias, opts));
+      if ((opts.provider ?? 'anthropic') === 'openai') {
+        if (!opts.apiKey) throw new Error('OPENAI_API_KEY não definida.');
+        const response = await requestOpenAI(opts.apiKey, buildOpenAIRequest(itens, categorias, opts));
+        const choice = response.choices?.[0];
+        texto = choice?.message?.content ?? '';
+        refused = Boolean(choice?.message?.refusal);
+        truncated = choice?.finish_reason === 'length';
+        inputTokens = response.usage?.prompt_tokens ?? 0;
+        outputTokens = response.usage?.completion_tokens ?? 0;
+      } else {
+        if (!client) throw new Error('Cliente da Anthropic não configurado.');
+        const response = await client.messages.create(buildRequest(itens, categorias, opts));
+        texto = response.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+        refused = response.stop_reason === 'refusal';
+        truncated = response.stop_reason === 'max_tokens';
+        inputTokens = response.usage.input_tokens;
+        outputTokens = response.usage.output_tokens;
+      }
     } catch (err) {
-      if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+      if ((opts.provider ?? 'anthropic') === 'anthropic' && (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError)) {
         throw new Error('A API da Anthropic recusou a chave. Confira ANTHROPIC_API_KEY no .env.');
       }
-      result.warnings.push(`Falha ao chamar a API da Anthropic (${errorMessage(err)}); o resto fica para a próxima rodada.`);
+      if (String(err).includes('OPENAI_API_KEY no .env')) throw err;
+      result.warnings.push(`Falha ao chamar a API ${opts.provider === 'openai' ? 'da OpenAI' : 'da Anthropic'} (${errorMessage(err)}); o resto fica para a próxima rodada.`);
       break;
     }
     result.requests++;
-    result.inputTokens += response.usage.input_tokens;
-    result.outputTokens += response.usage.output_tokens;
+    result.inputTokens += inputTokens;
+    result.outputTokens += outputTokens;
 
-    if (response.stop_reason === 'refusal') {
+    if (refused) {
       result.warnings.push(`O modelo recusou classificar um lote de ${lote.length} estabelecimentos; eles ficam para a próxima rodada.`);
       continue;
     }
-    if (response.stop_reason === 'max_tokens') {
+    if (truncated) {
       result.warnings.push(`A resposta de um lote de ${lote.length} estabelecimentos foi cortada; eles ficam para a próxima rodada.`);
       continue;
     }
-    const texto = response.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     let classes: Classification[];
     try {
       classes = parseResponse(texto, itens, categorias);

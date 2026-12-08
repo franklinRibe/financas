@@ -92,7 +92,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Classificação por IA depois de cada sync (desligada sem a chave). Só este serviço recebe a chave.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      CLASSIFY_MODEL: ${CLASSIFY_MODEL:-claude-haiku-5-5}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CLASSIFY_MODEL: ${CLASSIFY_MODEL:-}
       CLASSIFY_OWNER_NAME: ${CLASSIFY_OWNER_NAME:-}
       CLASSIFY_AFTER_SYNC: ${CLASSIFY_AFTER_SYNC:-true}
     depends_on:

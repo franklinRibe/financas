@@ -80,8 +80,20 @@ if ! $SO_SENHAS && [ -t 0 ]; then
   perguntar PLUGGY_CLIENT_SECRET "Client Secret" secreto
   perguntar PLUGGY_ITEM_IDS "IDs dos items, separados por vírgula"
   echo
+  echo "Classificação por IA (opcional): escolha só um provedor."
+  if [ -n "$(valor ANTHROPIC_API_KEY)" ] || [ -n "$(valor OPENAI_API_KEY)" ]; then
+    echo "  Já há uma chave de IA configurada; não vou pedir uma segunda."
+  else
+    provedor=''
+    read -r -p "  Provedor [anthropic/openai, padrão anthropic; Enter para pular]: " provedor
+    provedor=$(printf '%s' "$provedor" | tr '[:upper:]' '[:lower:]')
+    case "$provedor" in
+      anthropic|'') perguntar ANTHROPIC_API_KEY "Chave da API da Anthropic" secreto ;;
+      openai) perguntar OPENAI_API_KEY "Chave da API da OpenAI" secreto ;;
+      *) echo "  Provedor inválido; configure a chave manualmente no .env." ;;
+    esac
+  fi
   echo "Opcionais (Enter para pular):"
-  perguntar ANTHROPIC_API_KEY "Chave da API da Anthropic, para sugerir categorias" secreto
   perguntar CLASSIFY_OWNER_NAME "Seu nome como aparece nos Pix, para reconhecer transferências entre suas contas"
   perguntar BACKUP_AGE_RECIPIENT "Chave PÚBLICA do age para criptografar o backup (age1...)"
 fi
@@ -92,6 +104,10 @@ faltam=''
 for chave in PLUGGY_CLIENT_ID PLUGGY_CLIENT_SECRET PLUGGY_ITEM_IDS; do
   [ -n "$(valor "$chave")" ] || faltam="$faltam $chave"
 done
+if [ -n "$(valor ANTHROPIC_API_KEY)" ] && [ -n "$(valor OPENAI_API_KEY)" ]; then
+  echo "Erro: configure apenas uma chave de IA; deixe ANTHROPIC_API_KEY ou OPENAI_API_KEY vazia." >&2
+  exit 1
+fi
 if [ -n "$faltam" ]; then
   echo "Falta preencher no .env:$faltam"
   echo "Rode ./scripts/configurar.sh num terminal ou edite o .env (só você deve ver esses valores)."

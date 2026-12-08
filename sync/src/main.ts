@@ -6,7 +6,7 @@
 //   status           mostra as últimas execuções e a situação de cada conta
 //   mcp              servidor MCP no stdin/stdout (para o Claude Desktop / Claude Code)
 //   web              app web: API + front (pasta web/)
-//   classify         sugere categorias por IA (Claude Haiku) para o que nenhuma regra pegou
+//   classify         sugere categorias por IA para o que nenhuma regra pegou
 import Anthropic from '@anthropic-ai/sdk';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseAllowedHosts, startWebServer } from './api/server.ts';
@@ -129,16 +129,16 @@ async function cmdStatus(db: Db): Promise<void> {
 
 /** Sugere categorias por IA para o que nenhuma regra pegou. Só registra no log; nunca a chave. */
 async function classifyNow(db: Db, cfg: ClassifyConfig): Promise<void> {
-  const client = new Anthropic({ apiKey: cfg.apiKey, maxRetries: 3, timeout: 120_000 });
+  const client = cfg.provider === 'anthropic' ? new Anthropic({ apiKey: cfg.apiKey, maxRetries: 3, timeout: 120_000 }) : null;
   const r = await classifyPending(db, client, cfg);
   for (const w of r.warnings) log.warn(`Classificação: ${w}`);
   log.info('Classificação por IA', {
-    modelo: cfg.model, estabelecimentos: r.keys, sugeridas: r.suggested, incertas: r.uncertain,
+    provedor: cfg.provider, modelo: cfg.model, estabelecimentos: r.keys, sugeridas: r.suggested, incertas: r.uncertain,
     pedidos: r.requests, tokens_entrada: r.inputTokens, tokens_saida: r.outputTokens,
   });
 }
 
-/** Depois de cada sync: classifica o que chegou sem categoria. Desligada sem ANTHROPIC_API_KEY. */
+/** Depois de cada sync: classifica o que chegou sem categoria. Desligada sem chave do provedor. */
 async function classifyAfterSync(db: Db): Promise<void> {
   if (process.env.CLASSIFY_AFTER_SYNC === 'false') return;
   const cfg = loadClassifyConfig();
@@ -149,7 +149,7 @@ async function classifyAfterSync(db: Db): Promise<void> {
 async function cmdClassify(db: Db): Promise<number> {
   const cfg = loadClassifyConfig();
   if (!cfg) {
-    console.error('Defina ANTHROPIC_API_KEY no .env para ligar a classificação por IA (README, seção "Classificação por IA").');
+    console.error('Defina ANTHROPIC_API_KEY ou OPENAI_API_KEY no .env (e CLASSIFY_PROVIDER se necessário; veja docs/ia.md).');
     return 1;
   }
   await classifyNow(db, cfg);
@@ -161,7 +161,7 @@ async function cmdDaemon(db: Db): Promise<void> {
   const classify = loadClassifyConfig();
   log.info(classify && process.env.CLASSIFY_AFTER_SYNC !== 'false'
     ? `Classificação por IA ligada (${classify.model}), depois de cada sync`
-    : 'Classificação por IA desligada (sem ANTHROPIC_API_KEY ou CLASSIFY_AFTER_SYNC=false)');
+    : 'Classificação por IA desligada (sem chave de API ou CLASSIFY_AFTER_SYNC=false)');
   const controller = new AbortController();
   let running: Promise<unknown> | null = null;
 
@@ -207,6 +207,8 @@ async function cmdDaemon(db: Db): Promise<void> {
 }
 
 async function main(): Promise<number> {
+  // Recusa configuração ambígua antes de qualquer comando do container começar.
+  loadClassifyConfig();
   const [command, ...args] = process.argv.slice(2);
 
   if (command === 'check') {

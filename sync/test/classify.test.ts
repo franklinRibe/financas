@@ -103,6 +103,10 @@ test('parseResponse: JSON inválido ou fora do formato → erro', () => {
 test('loadClassifyConfig: sem chave da API, a classificação fica desligada', () => {
   assert.equal(loadClassifyConfig({}), null);
   const cfg = loadClassifyConfig({ ANTHROPIC_API_KEY: 'sk-ant-teste', CLASSIFY_OWNER_NAME: '  Fulana  ' });
-  assert.deepEqual(cfg, { apiKey: 'sk-ant-teste', model: 'claude-haiku-5-5', owner: 'Fulana', batchSize: 40, maxKeys: 1000 });
+  assert.deepEqual(cfg, { apiKey: 'sk-ant-teste', provider: 'anthropic', model: 'claude-haiku-5-5', owner: 'Fulana', batchSize: 40, maxKeys: 1000 });
+  assert.deepEqual(loadClassifyConfig({ OPENAI_API_KEY: 'sk-openai-teste' }), {
+    apiKey: 'sk-openai-teste', provider: 'openai', model: 'gpt-4o-mini', batchSize: 40, maxKeys: 1000,
+  });
+  assert.throws(() => loadClassifyConfig({ ANTHROPIC_API_KEY: 'sk-ant-teste', OPENAI_API_KEY: 'sk-openai-teste' }), /Configure apenas uma chave/);
   assert.equal(loadClassifyConfig({ ANTHROPIC_API_KEY: 'k', CLASSIFY_MODEL: 'claude-sonnet-5-5' })?.model, 'claude-sonnet-5-5');
 });
